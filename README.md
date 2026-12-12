@@ -18,7 +18,7 @@ Dynamic Market is a Farming Simulator 25 mod that enhances the base game economy
 
 ## Current version
 
-1.4.0.1
+1.4.0.2
 
 ## Feedback
 
