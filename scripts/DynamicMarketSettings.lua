@@ -31,12 +31,6 @@ function DynamicMarketSettings:install()
         self:onSettingsFrameOpen()
     end)
 
-    if InGameMenuSettingsFrame.update ~= nil then
-        InGameMenuSettingsFrame.update = Utils.appendedFunction(InGameMenuSettingsFrame.update, function(_, dt)
-            self:onSettingsFrameUpdate(dt)
-        end)
-    end
-
     self.installed = true
     return true
 end
@@ -107,7 +101,80 @@ function DynamicMarketSettings:getStationPercentSaveKey()
     return "gameSettings.dynamicMarket.stationPercent#state"
 end
 
+function DynamicMarketSettings:isRemoteClient()
+    return g_currentMission ~= nil and g_currentMission.getIsServer ~= nil and g_currentMission:getIsServer() ~= true and g_client ~= nil
+end
+
+function DynamicMarketSettings:getValues()
+    return {
+        mode = self.mode,
+        dailyRecalcMode = self.dailyRecalcMode,
+        vanillaModeState = self.vanillaModeState,
+        stationThresholdState = self.stationThresholdState,
+        stationPercentState = self.stationPercentState
+    }
+end
+
+function DynamicMarketSettings:refreshOptionTexts()
+    if self.settingsInitialized ~= true then
+        return
+    end
+    for _, kind in ipairs(self.OPTION_ORDER) do
+        self:setOptionTexts(kind)
+    end
+end
+
+function DynamicMarketSettings:applyRemoteValues(values)
+    self.mode = self:normalizeMode(values.mode)
+    self.dailyRecalcMode = self:normalizeDailyRecalcMode(values.dailyRecalcMode)
+    self.vanillaModeState = self:normalizeVanillaMode(values.vanillaModeState)
+    self.stationThresholdState = self:normalizeStationThresholdMode(values.stationThresholdState)
+    self.stationPercentState = self:normalizeStationPercentMode(values.stationPercentState)
+    self.__serverValuesReceived = true
+    if self.dynamicMarket ~= nil then
+        self.dynamicMarket.__settingsSynced = true
+    end
+    self:applyToModule(false)
+    self:refreshOptionTexts()
+end
+
+function DynamicMarketSettings:updateClientSync(dt)
+    if self.dynamicMarket == nil or self.dynamicMarket.__settingsSynced == true or not self:isRemoteClient() then
+        return
+    end
+    if g_client == nil or g_client:getServerConnection() == nil then
+        return
+    end
+    self.dynamicMarket.__settingsSyncMs = (tonumber(self.dynamicMarket.__settingsSyncMs) or 0) - (tonumber(dt) or 0)
+    if self.dynamicMarket.__settingsSyncMs > 0 then
+        return
+    end
+    self.dynamicMarket.__settingsSyncMs = 5000
+    g_client:getServerConnection():sendEvent(DynamicMarketSettingsEvent.new(true, self:getValues()))
+end
+
+function DynamicMarketSettings:changeSetting(field, value)
+    if self:isRemoteClient() then
+        local canChange = g_currentMission.isMasterUser == true
+        if canChange then
+            local values = self:getValues()
+            values[field] = value
+            g_client:getServerConnection():sendEvent(DynamicMarketSettingsEvent.new(false, values))
+        end
+        self:refreshOptionTexts()
+        return
+    end
+    self[field] = value
+    self:applyToModule(true)
+    if g_server ~= nil then
+        g_server:broadcastEvent(DynamicMarketSettingsEvent.new(false, self:getValues()), false)
+    end
+end
+
 function DynamicMarketSettings:loadSettings()
+    if self:isRemoteClient() then
+        return
+    end
     local mode = self.mode
     if g_savegameXML ~= nil and getXMLInt ~= nil then
         mode = Utils.getNoNil(getXMLInt(g_savegameXML, self:getSaveKey()), mode)
@@ -489,36 +556,31 @@ function DynamicMarketSettings:getStateFromCallback(kind, a, b, c)
 end
 
 function DynamicMarketSettings:onClickPriceBase(a, b, c)
-    self.mode = self:normalizeMode(self:getStateFromCallback("priceBase", a, b, c))
-    self:applyToModule(true)
+    self:changeSetting("mode", self:normalizeMode(self:getStateFromCallback("priceBase", a, b, c)))
     self:setOptionTexts("priceBase")
     self:onPriceBaseFocus()
 end
 
 function DynamicMarketSettings:onClickDailyRecalc(a, b, c)
-    self.dailyRecalcMode = self:normalizeDailyRecalcMode(self:getStateFromCallback("dailyRecalc", a, b, c))
-    self:applyToModule(true)
+    self:changeSetting("dailyRecalcMode", self:normalizeDailyRecalcMode(self:getStateFromCallback("dailyRecalc", a, b, c)))
     self:setOptionTexts("dailyRecalc")
     self:onDailyRecalcFocus()
 end
 
 function DynamicMarketSettings:onClickVanillaMode(a, b, c)
-    self.vanillaModeState = self:normalizeVanillaMode(self:getStateFromCallback("vanillaMode", a, b, c))
-    self:applyToModule(true)
+    self:changeSetting("vanillaModeState", self:normalizeVanillaMode(self:getStateFromCallback("vanillaMode", a, b, c)))
     self:setOptionTexts("vanillaMode")
     self:onOptionFocus("vanillaMode")
 end
 
 function DynamicMarketSettings:onClickStationThreshold(a, b, c)
-    self.stationThresholdState = self:normalizeStationThresholdMode(self:getStateFromCallback("stationThreshold", a, b, c))
-    self:applyToModule(true)
+    self:changeSetting("stationThresholdState", self:normalizeStationThresholdMode(self:getStateFromCallback("stationThreshold", a, b, c)))
     self:setOptionTexts("stationThreshold")
     self:onOptionFocus("stationThreshold")
 end
 
 function DynamicMarketSettings:onClickStationPercent(a, b, c)
-    self.stationPercentState = self:normalizeStationPercentMode(self:getStateFromCallback("stationPercent", a, b, c))
-    self:applyToModule(true)
+    self:changeSetting("stationPercentState", self:normalizeStationPercentMode(self:getStateFromCallback("stationPercent", a, b, c)))
     self:setOptionTexts("stationPercent")
     self:onOptionFocus("stationPercent")
 end
@@ -681,14 +743,6 @@ function DynamicMarketSettings:updateSettingsFrame()
         end
         self:refreshFocusHandling(row)
         self:refreshFocusHandling(self[def.optionField])
-    end
-end
-
-function DynamicMarketSettings:onSettingsFrameUpdate(dt)
-    for _, kind in ipairs(self.OPTION_ORDER) do
-        if self:getIsOptionFocused(kind) then
-            self:updateSettingsDescriptionText(kind)
-        end
     end
 end
 

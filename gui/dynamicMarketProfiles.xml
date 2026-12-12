@@ -108,7 +108,7 @@
     <Profile name="dynamicMarketRowCellStation" extends="dynamicMarketRowCellLeft">
         <textAlignment value="center" />
         <textAutoWidth value="false" />
-        <textMaxWidth value="205px" />
+        <textMaxWidth value="190px" />
         <textLayoutMode value="clip" />
     </Profile>
     <Profile name="dynamicMarketListSliderBox" extends="fs25_listSliderBox" with="anchorTopStretchingX pivotTopRight">
@@ -153,7 +153,7 @@
         <textOffset value="0px 0px" />
     </Profile>
     <Profile name="dynamicMarketNewsDialogFrame" extends="fs25_dialogBg">
-        <size value="1440px 520px" />
+        <size value="1620px 520px" />
     </Profile>
     <Profile name="dynamicMarketNewsHeaderBox" extends="dynamicMarketStockLocationHeaderBox">
         <position value="0px -90px" />

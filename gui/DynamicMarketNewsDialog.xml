@@ -12,7 +12,7 @@
                 <Text profile="dynamicMarketStockLocationHeader" position="0px 0px" size="220px 32px" text="$l10n_dm_news_header_group"/>
                 <Text profile="dynamicMarketStockLocationHeader" position="220px 0px" size="130px 32px" text="$l10n_dm_news_header_change"/>
                 <Text profile="dynamicMarketStockLocationHeader" position="350px 0px" size="760px 32px" text="$l10n_dm_news_header_reason"/>
-                <Text profile="dynamicMarketStockLocationHeader" position="1110px 0px" size="290px 32px" text="$l10n_dm_news_header_stock"/>
+                <Text profile="dynamicMarketStockLocationHeader" position="1110px 0px" size="470px 32px" text="$l10n_dm_news_header_stock"/>
                 <ThreePartBitmap profile="fs25_lineSeparatorBottom" position="0px -2dp" />
             </GuiElement>
             <SmoothList profile="dynamicMarketNewsList" id="dynamicMarketNewsTable">
@@ -20,7 +20,7 @@
                     <Text profile="dynamicMarketNewsCell" position="0px 0px" size="220px 32px" name="group" />
                     <Text profile="dynamicMarketNewsCell" position="220px 0px" size="130px 32px" name="change" />
                     <Text profile="dynamicMarketNewsCell" position="350px 0px" size="760px 32px" name="reason" />
-                    <Text profile="dynamicMarketNewsCell" position="1110px 0px" size="290px 32px" name="stock" />
+                    <Text profile="dynamicMarketNewsCell" position="1110px 0px" size="470px 32px" name="stock" />
                 </ListItem>
             </SmoothList>
         </GuiElement>

@@ -78,6 +78,7 @@ function DynamicMarketMenuFrame.new(i18n, messageCenter)
     self.isOpen = false
     self.refreshTimerMs = 0
     self.lastUiPriceRefreshToken = -1
+    self.lastUiRowRefreshToken = 0
     self.backButtonInfo = {
         inputAction = InputAction.MENU_BACK
     }
@@ -211,8 +212,77 @@ function DynamicMarketMenuFrame:isYearlyAverageEnabled()
         and DynamicMarket.USE_YEARLY_AVERAGE_AS_BASE_PRICE == true
 end
 
+DynamicMarketMenuFrame.COLUMNS = {
+    {key = "favorite", header = "favoriteHeader", width = 40},
+    {key = "icon", header = "iconHeader", width = 40},
+    {key = "good", header = "goodsHeader", width = 165},
+    {key = "group", header = "groupHeader", width = 140},
+    {key = "price", header = "priceHeader", width = 145},
+    {key = "pressure", header = "pressureHeader", width = 100},
+    {key = "stock", header = "stockHeader", width = 100},
+    {key = "market", header = "marketHeader", width = 85},
+    {key = "stockvalue", header = "stockValueHeader", width = 175},
+    {key = "station", header = "stationHeader", width = 195},
+    {key = "yearlyaverage", header = "yearlyAverageHeader", width = 120},
+    {key = "month", header = "monthHeader", width = 115}
+}
+DynamicMarketMenuFrame.COLUMN_FILL_WIDTH = 1530
+
+function DynamicMarketMenuFrame:updateColumnLayout()
+    local yearly = self:isYearlyAverageEnabled()
+    if self.columnLayout ~= nil and self.columnLayoutYearly == yearly then
+        return
+    end
+    self.columnLayoutYearly = yearly
+    local total = 0
+    for _, column in ipairs(DynamicMarketMenuFrame.COLUMNS) do
+        if not (column.key == "month" and yearly) then
+            total = total + column.width
+        end
+    end
+    local factor = DynamicMarketMenuFrame.COLUMN_FILL_WIDTH / total
+    local x = 0
+    self.columnLayout = {}
+    for _, column in ipairs(DynamicMarketMenuFrame.COLUMNS) do
+        local width = column.width * factor
+        self.columnLayout[column.key] = {x = x, width = width, base = column.width, factor = factor}
+        if not (column.key == "month" and yearly) then
+            x = x + width
+        end
+    end
+    self.columnLayoutStamp = (tonumber(self.columnLayoutStamp) or 0) + 1
+    for _, column in ipairs(DynamicMarketMenuFrame.COLUMNS) do
+        local header = self[column.header]
+        if header ~= nil then
+            self:applyColumnLayout(header, column.key)
+        end
+    end
+end
+
+function DynamicMarketMenuFrame:applyColumnLayout(element, key, unit)
+    local layout = self.columnLayout ~= nil and self.columnLayout[key] or nil
+    if element == nil or layout == nil or element.position == nil or element.size == nil then
+        return
+    end
+    if element.dmBaseWidthUnit == nil then
+        element.dmBaseWidthUnit = element.size[1] / layout.base
+        element.dmBaseMaxWidth = element.textMaxWidth
+    end
+    local perPx = element.dmBaseWidthUnit
+    if key == "icon" then
+        element:setPosition((layout.x + 8 * layout.factor) * (unit or perPx), nil)
+        return
+    end
+    element:setPosition(layout.x * perPx, nil)
+    element:setSize(layout.width * perPx, nil)
+    if key == "station" and element.dmBaseMaxWidth ~= nil then
+        element.textMaxWidth = element.dmBaseMaxWidth * layout.factor
+    end
+end
+
 function DynamicMarketMenuFrame:updateYearlyAverageOptionVisibility()
     local yearlyMode = self:isYearlyAverageEnabled()
+    self:updateColumnLayout()
     if self.yearlyAverageHeader ~= nil then
         self.yearlyAverageHeader:setVisible(true)
     end
@@ -233,6 +303,7 @@ function DynamicMarketMenuFrame:onFrameOpen()
         DynamicMarket:ensurePricesReadyForUi("menuOpen")
     end
     self.lastUiPriceRefreshToken = DynamicMarket ~= nil and (tonumber(DynamicMarket.__uiPriceRefreshToken) or 0) or -1
+    self.lastUiRowRefreshToken = DynamicMarket ~= nil and (tonumber(DynamicMarket.__uiRowRefreshToken) or 0) or 0
     self:updateYearlyAverageOptionVisibility()
     self:updateContent()
     self:updateSortIcons()
@@ -302,7 +373,17 @@ function DynamicMarketMenuFrame:update(dt)
         local token = DynamicMarket ~= nil and (tonumber(DynamicMarket.__uiPriceRefreshToken) or 0) or -1
         if token ~= self.lastUiPriceRefreshToken then
             self.lastUiPriceRefreshToken = token
+            self.lastUiRowRefreshToken = DynamicMarket ~= nil and (tonumber(DynamicMarket.__uiRowRefreshToken) or 0) or 0
+            if DynamicMarket ~= nil then
+                DynamicMarket.__uiDirtyFillTypes = {}
+            end
             self:updateContent()
+        else
+            local rowToken = DynamicMarket ~= nil and (tonumber(DynamicMarket.__uiRowRefreshToken) or 0) or -1
+            if rowToken ~= self.lastUiRowRefreshToken then
+                self.lastUiRowRefreshToken = rowToken
+                self:updateDirtyRows()
+            end
         end
     end
 end
@@ -373,6 +454,41 @@ function DynamicMarketMenuFrame:applySearchFilter()
         end
     end
     self:sortRows()
+end
+
+function DynamicMarketMenuFrame:updateDirtyRows()
+    if DynamicMarket == nil or DynamicMarket.buildMarketOverviewRows == nil or self.allRows == nil then
+        return
+    end
+    local dirty = DynamicMarket.__uiDirtyFillTypes
+    DynamicMarket.__uiDirtyFillTypes = {}
+    if next(dirty) == nil then
+        return
+    end
+    local freshRows = DynamicMarket:buildMarketOverviewRows(dirty)
+    local freshByIndex = {}
+    for _, fresh in ipairs(freshRows) do
+        freshByIndex[fresh.index] = fresh
+    end
+    local changed = false
+    for _, row in ipairs(self.allRows) do
+        local fresh = freshByIndex[row.index]
+        if fresh ~= nil then
+            fresh.stockLevel = row.stockLevel
+            fresh.stockLocations = row.stockLocations
+            for key, value in pairs(fresh) do
+                row[key] = value
+            end
+            changed = true
+        end
+    end
+    if not changed then
+        return
+    end
+    self:applySearchFilter()
+    if self.dynamicMarketTable ~= nil then
+        self.dynamicMarketTable:reloadData()
+    end
 end
 
 function DynamicMarketMenuFrame:updateContent()
@@ -525,6 +641,24 @@ function DynamicMarketMenuFrame:populateCellForItemInSection(list, section, inde
     local row = self.rows[index]
     if row == nil then
         return
+    end
+
+    if cell.dmLayoutStamp ~= self.columnLayoutStamp and self.columnLayout ~= nil then
+        cell.dmLayoutStamp = self.columnLayoutStamp
+        local unit = nil
+        local goodElement = cell:getAttribute("good")
+        if goodElement ~= nil and goodElement.size ~= nil then
+            unit = goodElement.size[1] / self.columnLayout.good.base
+            if goodElement.dmBaseWidthUnit ~= nil then
+                unit = goodElement.dmBaseWidthUnit
+            end
+        end
+        for _, column in ipairs(DynamicMarketMenuFrame.COLUMNS) do
+            local columnElement = cell:getAttribute(column.key)
+            if columnElement ~= nil then
+                self:applyColumnLayout(columnElement, column.key, unit)
+            end
+        end
     end
 
     local icon = cell:getAttribute("icon")

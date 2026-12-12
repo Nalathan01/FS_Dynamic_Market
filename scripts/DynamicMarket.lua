@@ -69,6 +69,7 @@ source(DynamicMarket.MOD_DIR .. "scripts/DynamicMarketMenuFrame.lua")
 source(DynamicMarket.MOD_DIR .. "scripts/DynamicMarketStockLocationDialog.lua")
 source(DynamicMarket.MOD_DIR .. "scripts/DynamicMarketNewsDialog.lua")
 source(DynamicMarket.MOD_DIR .. "scripts/DynamicMarketSettings.lua")
+source(DynamicMarket.MOD_DIR .. "scripts/DynamicMarketSettingsEvent.lua")
 
 DynamicMarket.CURVES = {
     cropFarming =     {1.14, 1.10, 1.05, 1.00, 0.95, 0.91, 0.88, 0.91, 0.97, 1.04, 1.10, 1.13},
@@ -98,6 +99,11 @@ DynamicMarket.__periodCheckMs = 0
 DynamicMarket.__lastSaleMarketReport = nil
 DynamicMarket.__lastSellingStationCount = 0
 DynamicMarket.__uiPriceRefreshToken = 0
+DynamicMarket.__uiRowRefreshToken = 0
+DynamicMarket.__uiDirtyFillTypes = {}
+DynamicMarket.__preApplyPollMs = 0
+DynamicMarket.__settingsSyncMs = 0
+DynamicMarket.__settingsSynced = false
 DynamicMarket.__marketDriverReport = nil
 DynamicMarket.__lastPlayerNoticeKey = nil
 DynamicMarket.__hasShownLoadNotice = false
@@ -825,7 +831,8 @@ function DynamicMarket:reapplyStationPrice(station, fillTypeIndex)
     local finalPrice, _, targetSkipReason = self:getTargetSalePrice(station, fillTypeIndex, fillType, basePrice)
     if finalPrice ~= nil and targetSkipReason == nil and self.APPLY_MONTHLY_MARKET_TO_SALES then
         self:writeTargetSalePrice(station, fillTypeIndex, finalPrice)
-        self.__uiPriceRefreshToken = (tonumber(self.__uiPriceRefreshToken) or 0) + 1
+        self.__uiDirtyFillTypes[fillTypeIndex] = true
+        self.__uiRowRefreshToken = (tonumber(self.__uiRowRefreshToken) or 0) + 1
     end
 end
 
@@ -2714,11 +2721,14 @@ function DynamicMarket:getStockLevelsByFillType(collectLocations)
     return stockLevels, locations
 end
 
-function DynamicMarket:buildMarketOverviewRows()
+function DynamicMarket:buildMarketOverviewRows(onlyFillTypes)
     self:buildMarketFactors()
 
     local rowsByFillType = {}
-    local stockLevelsByFillType, stockLocationsByFillType = self:getStockLevelsByFillType(true)
+    local stockLevelsByFillType, stockLocationsByFillType = {}, {}
+    if onlyFillTypes == nil then
+        stockLevelsByFillType, stockLocationsByFillType = self:getStockLevelsByFillType(true)
+    end
     local mission = g_currentMission
     local storageSystem = mission ~= nil and mission.storageSystem or nil
     if storageSystem == nil or storageSystem.getUnloadingStations == nil then
@@ -2733,7 +2743,7 @@ function DynamicMarket:buildMarketOverviewRows()
     for _, station in pairs(stations) do
         if station ~= nil and station.isa ~= nil and station:isa(SellingStation) and not station.hideFromPricesMenu and station.acceptedFillTypes ~= nil then
             for fillTypeIndex, isAccepted in pairs(station.acceptedFillTypes) do
-                if isAccepted == true and station.ownerFarmId ~= mission:getFarmId() then
+                if isAccepted == true and station.ownerFarmId ~= mission:getFarmId() and (onlyFillTypes == nil or onlyFillTypes[fillTypeIndex] == true) then
                     local fillType = self:getFillTypeByIndex(fillTypeIndex)
                     local groupName = self:getGroup(fillType)
                     local skipReason = self:getSkipReason(fillType, groupName)
@@ -3038,6 +3048,10 @@ function DynamicMarket:loadMap(name)
     self.__lastSaleMarketReport = nil
     self.__lastSellingStationCount = 0
     self.__periodCheckMs = 0
+    self.__preApplyPollMs = 0
+    self.__settingsSyncMs = 0
+    self.__settingsSynced = false
+    self.__uiDirtyFillTypes = {}
     self.__lastPlayerNoticeKey = nil
     self.__hasShownLoadNotice = false
     self.__stationPressure = {}
@@ -3057,6 +3071,10 @@ end
 
 function DynamicMarket:update(dt)
     local delta = tonumber(dt) or 0
+
+    if self.settings ~= nil then
+        self.settings:updateClientSync(delta)
+    end
 
     self:decayStationPressure(delta)
     self:pollStationSales(delta)
@@ -3105,6 +3123,13 @@ function DynamicMarket:update(dt)
         return
     end
 
+    self.__preApplyPollMs = (tonumber(self.__preApplyPollMs) or 0) + delta
+    if self.__preApplyPollMs < 1000 then
+        return
+    end
+    local elapsedMs = self.__preApplyPollMs
+    self.__preApplyPollMs = 0
+
     local currentCount = self:getFillTypeCount(g_fillTypeManager)
     local stationCount = self:getSellingStationCount()
     if currentCount ~= self.__lastFillTypeCount or stationCount <= 0 then
@@ -3113,7 +3138,7 @@ function DynamicMarket:update(dt)
         return
     end
 
-    self.__stableMs = self.__stableMs + delta
+    self.__stableMs = self.__stableMs + elapsedMs
 
     if self.__runtimeMs >= self.MIN_APPLY_DELAY_MS and self.__stableMs >= self.STABLE_DELAY_MS then
         self:applyAll(g_fillTypeManager, "initialReady")
@@ -3145,6 +3170,9 @@ function DynamicMarket:deleteMap()
     self.__bestStationObjectByFillType = nil
     self.__stationCountByFillType = nil
     self.__uiPriceRefreshToken = 0
+    self.__uiRowRefreshToken = 0
+    self.__uiDirtyFillTypes = {}
+    self.__preApplyPollMs = 0
 end
 
 DynamicMarket.settings = DynamicMarketSettings.new(DynamicMarket)
